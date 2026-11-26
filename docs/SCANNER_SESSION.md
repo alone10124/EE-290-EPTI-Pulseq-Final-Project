@@ -33,6 +33,44 @@ Bring the laptop too, so we can regenerate or reconvert during the session (MATL
 | Fallback: calibration, 2 slices | `sim_small_calib.seq` | `sim_small_calib.pge` | `sim_small_calib_tv6.tar` | 34.8 s |
 | Fallback: imaging, 1 slice group (2 slices), 2 dynamics | `sim_small_imaging.seq` | `sim_small_imaging.pge` | `sim_small_imaging_tv6.tar` | 4.0 s |
 
+**pge2 entry files** (`sequences/pge2_entry/`): pge2 needs a small `pgeN.entry` file that tells it where the `.pge`
+file is. N is the number entered as CV1 (opuser1) at the scanner.
+- Each file has two lines: `1`, then the full path of the `.pge` on the scanner. The paths follow Hannah's layout from
+  the 11/19 session, `/usr/g/research/hannah/student_epti_pge2/{calib,imaging}/`.
+- They have LF line endings. PulCeq's `pge2.writeentryfile` would write CRLF on Windows, the same problem as tv6.
+
+| Entry | Scan |
+|---|---|
+| `pge949.entry` | `epti_3mm_ge_calib.pge` (same as Hannah's) |
+| `pge950.entry` | `epti_3mm_ge_imaging.pge`, TR 2 s. **Refused for gradient overheat on 11/19.** |
+| `pge951.entry` | `epti_3mm_ge_tr4_imaging.pge`, TR 4 s |
+| `pge952.entry` | `epti_3mm_ge_tr6_imaging.pge`, TR 6 s |
+| `pge953.entry` | `sim_small_calib.pge`, the 2-slice calibration (a quick precheck test) |
+
+- tv6 doesn't need these: its entry file (`toppeN.entry`) is already inside each `_tv6.tar`.
+
+## Session 1 (11/19): what happened
+
+No scan ran, and no raw data was saved.
+- **Imaging (TR 2 s):** refused with a **gradient overheat** error. Its readout runs about 98% of every TR, giving an
+  x-gradient RMS of 14.6 mT/m (calibration: 10.2).
+  - **Fix:** `epti_3mm_ge_tr4_imaging` (10.3 mT/m, about the calibration's load) and `epti_3mm_ge_tr6_imaging`
+    (8.4 mT/m). Only the dead time after each slice group is longer; the readout, echo times and k-space pattern are
+    unchanged, so the recon and the calibration pairing don't change.
+  - GE's heating model is on the scanner only, so whether 4 s is enough is unknown. Try TR 4 s first, then 6 s.
+- **Calibration:** stuck in the pre-scan check and never started. Cause unknown. Its `.pge` has 30,450 blocks, against
+  2,835 for imaging; the interpreter checks gradients and SAR over the first 40,000 blocks, so its check may simply be
+  slow. Next time:
+  - wait several minutes before giving up;
+  - run `sim_small_calib` (`pge953`, about 1,450 blocks). If that one passes the check quickly, the full calibration's
+    size is the issue.
+- **Console errors** "Slice thickness is out of range" / "opzres is out of range (requested=0)": settings in the
+  GE scan screen left at 0. pge2 ignores them but the screen checks them, so fill in a valid slice thickness and any
+  field showing 0.
+- **The "Reconstruction error"** messages followed from no data being acquired.
+- **"Cradle move failed":** the table stopped 0.6 mm short of its target; mechanical, retry the move.
+- **Scanner details learned:** pge2 interpreter, 24-channel head coil (use `--coils 12` in the recon).
+
 The 1-dynamic imaging scan is all first-TR data, before steady state. Use the 3-dynamic one and discard dynamic 1.
 The calibration and imaging scans must use the same readout. `make_epti.py` checks this, so don't change ESP or
 blip duration in only one of them.

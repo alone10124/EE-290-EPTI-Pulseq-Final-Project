@@ -1,0 +1,16 @@
+# Same protocol as epti_3mm_ge.yaml with TR = 6 s instead of 2 s, to stay under the GE gradient heating limit.
+# On the 11/19 session the TR 2 s imaging scan was refused with a gradient overheat error: its readout runs ~98% of
+# every TR, giving 14.6 mT/m RMS on x. Only the dead time after each slice group changes (95 ms -> 285 ms); the
+# readout, echo times and k-space pattern are identical, so it still pairs with epti_3mm_ge_calib.seq.
+# x-gradient RMS over the TR: 2 s 14.6, 3 s 11.9, 4 s 10.3, 6 s ~8.4 mT/m (calibration scan: 10.2).
+hardware:
+  profile: ge_mr750w
+  max_slew: 100.0
+imaging:
+  esp: 0.600e-3
+  blip_dur: 0.168e-3
+  tr: 6.0
+calib:
+  esp: 0.600e-3
+  blip_dur: 0.168e-3
+  rf_dur: 2.048e-3
