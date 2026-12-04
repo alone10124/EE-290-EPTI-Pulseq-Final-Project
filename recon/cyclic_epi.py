@@ -3,21 +3,26 @@
     python recon/cyclic_epi.py configs/cyclic_epi.toml     # reads out/cyclic_epi_sim/raw.npz
 
 Which data: ``reconstruction.seq`` / ``reconstruction.raw`` in the config, by default what the simulator wrote.
-Option: ``reconstruction.coil_combine`` = "espirit" or "rss" (magnitude only, so no B0 map).
+Options: ``reconstruction.coil_combine`` = "espirit" or "rss" (magnitude only, so no B0 map);
+``reconstruction.echo_times`` = "seq" (the echo times as written in the .seq: simulated data) or "ge" (as the GE pge2
+interpreter plays them, with its gaps between segments: scanner data).
 
 Steps, per slice:
 1. Sort the ADC samples into [shot, echo, coil, kx] and reverse kx on odd echoes (negative readout lobes).
 2. Regroup by echo: echo j of shot s is ky row (s + j) mod ny, so echo j from all shots is a full k-space.
 3. Inverse FFT per coil and combine the coils (ESPIRiT maps from echo 0, which has the most signal and no late rows).
 4. Fit each pixel: |I_j| = |S0| exp(-TE_j / T2*) (log-linear, magnitude-weighted) and B0 from the phase change between
-   consecutive echoes, with TE_j = TE + j * EchoSpacing from the .seq [DEFINITIONS].
+   consecutive echoes, with the echo times TE_j from the .seq [DEFINITIONS] (``EchoTimes`` or ``EchoTimesGE``; older
+   files: TE + j * EchoSpacing).
 
-The rows that come after the wrap blip (rows 0 ... j-1 of echo j, ``WrapDelay`` late; 0 with ``wrap_timing = "pad"``)
-are treated as on time; the draft's delay-aware solve (cyclic_epi_draft/recon_cyclic_epi.py) is not used.
+Every gap between readout lobes lasts as long as the wrap blip, so all rows of echo j are at the same TE (``WrapDelay``
+= 0) and no delay-aware solve is needed (the draft's, cyclic_epi_draft/recon_cyclic_epi.py, is not used). Older .seq
+files with short blips have ``WrapDelay`` > 0: their rows after the wrap are treated as on time.
 
 B0 sign: KomaMRI precesses an off-resonance of +df Hz as exp(-i 2 pi df t) (see mrtools.sim.phantom), so the phase
 *decreases* with TE where B0 is positive: B0 = -(phase change per echo) / (2 pi EchoSpacing). The same sign is assumed
-for scanner data; check it on the first scan. B0 is unambiguous for |B0| < 1 / (2 EchoSpacing) (~600 Hz).
+for scanner data; check it on the first scan. B0 is unambiguous for |B0| < 1 / (2 EchoSpacing) (~260 Hz at the
+default 1.9 ms echo spacing).
 
 Writes ``recon.npz`` (``echo_images`` [slice, echo, y, x], ``te``, ``s0``, ``t2s`` (s), ``b0_hz``, ``support``; slices in
 increasing z), ``recon.png`` and ``decay.png`` next to the raw data. If the data came from the simulator (``truth.npz``),
@@ -88,8 +93,9 @@ def fit_maps(images, te, threshold=0.1):
     (``None`` for magnitude images) and ``support`` (mean magnitude > ``threshold`` x its maximum).
 
     T2*: weighted least squares of log|I| = log|S0| - TE / T2*, weights |I|^2 (late, noisy echoes count less).
-    B0: angle of sum_j I_{j+1} conj(I_j) over all echo pairs, divided by -2 pi * echo spacing (KomaMRI sign, see the
-    module doc).
+    B0: angle of sum_j I_{j+1} conj(I_j) over the echo pairs, divided by -2 pi * their spacing (KomaMRI sign, see the
+    module doc). Pairs with different spacings (GE segment gaps) are summed per spacing and the rates averaged,
+    weighted by the magnitude of each sum.
     """
     mag = np.abs(images).astype(float) + 1e-12
     support = mag.mean(0) > threshold * mag.mean(0).max()
@@ -102,8 +108,13 @@ def fit_maps(images, te, threshold=0.1):
     log_s0 = (sl + r2s * st) / sw
     t2s = np.where(support & (r2s > 0), 1 / np.maximum(r2s, 1e-9), 0.0)
     if np.iscomplexobj(images):
-        dt = float(np.mean(np.diff(te)))
-        rate = np.angle((images[1:] * np.conj(images[:-1])).sum(0)) / dt              # rad/s of phase change
+        pairs = images[1:] * np.conj(images[:-1])
+        dts = np.diff(te)
+        num = den = 0.0
+        for dt in np.unique(np.round(dts, 7)):                                         # one sum per spacing
+            c = pairs[np.isclose(dts, dt, atol=1e-7)].sum(0)
+            num, den = num + np.abs(c) * np.angle(c) / dt, den + np.abs(c)
+        rate = num / np.maximum(den, 1e-30)                                            # rad/s of phase change
         b0_hz = np.where(support, -rate / (2 * np.pi), 0.0)
         s0 = np.exp(log_s0) * np.exp(1j * (np.angle(images[0]) - rate * te[0]))
     else:
@@ -247,8 +258,12 @@ def main(argv=None):
     d = seq.definitions
     nx, ny = (int(v) for v in d["MatrixSize"])
     positions = np.atleast_1d(d["SlicePositions"])          # acquisition order
-    te = float(d["TE"]) + np.arange(ny) * float(d["EchoSpacing"])
-    print(f"{ny} echoes, TE {te[0]*1e3:.2f} to {te[-1]*1e3:.1f} ms; wrap timing {d.get('WrapTiming', '?')}, "
+    which = cfg.reconstruction.get("echo_times", "seq")
+    key = {"seq": "EchoTimes", "ge": "EchoTimesGE"}[which]
+    te = (np.asarray(d[key], float) if key in d
+          else float(d["TE"]) + np.arange(ny) * float(d["EchoSpacing"]))   # .seq files from before EchoTimes
+    print(f"echo times: {which} ({key if key in d else 'TE + j * EchoSpacing'})")
+    print(f"{ny} echoes, TE {te[0]*1e3:.2f} to {te[-1]*1e3:.1f} ms; "
           f"rows after the wrap {float(d.get('WrapDelay', 0))*1e6:.0f} us late (treated as on time)")
 
     signal = np.load(cfg.recon_raw)["signal"]

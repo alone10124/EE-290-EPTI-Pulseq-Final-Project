@@ -32,23 +32,50 @@ def test_config(cyc_cfg):
     assert cyc_cfg.sim_seq_path.name == "cyclic_epi_sim.seq"
 
 
-@pytest.mark.parametrize("wrap_timing", ["ignore", "pad"])
-def test_all_slices_pass_checks_with_one_trid_per_shot(cyc_cfg, wrap_timing):
+def test_all_slices_pass_checks_with_four_trids(cyc_cfg):
     protocol = {k: v for k, v in cyc_cfg.sequence.items() if k != "sim_slices"}
-    protocol |= dict(matrix=(16, 16), wrap_timing=wrap_timing)          # full matrix: see the scanner .seq instead
+    protocol |= dict(matrix=(16, 16), echoes_per_segment=4)             # full matrix: see the scanner .seq instead
     seq = seq_script.build_sequence(cyc_cfg.hardware, **protocol)
     report = check_sequence(seq, cyc_cfg.hardware, "cyclic_epi")
     assert report.ok, str(report)
-    assert len(seq.definitions["SlicePositions"]) == 40
+    assert len(seq.definitions["SlicePositions"]) == round(protocol["slab"] / protocol["slice_thickness"])
     trid_id = get_supported_labels().index("TRID") + 1
     trids = {v[0] for v in seq.label_set_library.data.values() if v[1] == trid_id}
-    assert trids == set(range(1, 18))                                   # shots 0..15 -> 1..16, dummy -> 17
+    assert trids == {1, 2, 3, 4}                    # prep, readout groups (ADC / dummy), spoiler; 5 only for subsets
 
 
-@pytest.mark.parametrize("wrap_timing", ["ignore", "pad"])
-def test_rows_cycle_and_wrap_delay(hw, wrap_timing):
+def test_segments_differ_only_in_amplitude(cyc_cfg):
+    """GE pge2: every instance of a TRID segment has the same blocks, durations and gradient shapes."""
+    protocol = {k: v for k, v in cyc_cfg.sequence.items() if k != "sim_slices"}
+    seq = seq_script.build_sequence(cyc_cfg.hardware,
+                                    **(protocol | dict(matrix=(16, 16), slab=12e-3, echoes_per_segment=4)))
+
+    def shape(g):
+        if g is None:
+            return None
+        return (g.type, round(g.delay, 9), round(g.rise_time, 9), round(g.flat_time, 9), round(g.fall_time, 9))
+
+    segments = {}
+    for i in seq.block_events:
+        b = seq.get_block(i)
+        labels = getattr(b, "label", None) or {}
+        labels = labels.values() if isinstance(labels, dict) else labels
+        tid = [lab.value for lab in labels if lab.label == "TRID"]
+        if tid:
+            segments.setdefault(int(tid[0]), []).append([])
+            current = segments[int(tid[0])][-1]
+        current.append((round(b.block_duration, 9), b.rf is not None, b.adc is not None,
+                        shape(b.gx), shape(b.gy), shape(b.gz)))
+    assert set(segments) == {1, 2, 3, 4}
+    n_slices = len(np.atleast_1d(seq.definitions["SlicePositions"]))
+    assert len(segments[2]) == 16 * n_slices * 4                        # shots x slices x groups per shot
+    for tid, instances in segments.items():
+        assert all(inst == instances[0] for inst in instances), f"TRID {tid}: instances differ"
+
+
+def test_rows_cycle_with_one_te_per_echo(hw):
     n = 16
-    seq = seq_script.build_sequence(hw, fov=FOV, matrix=(n, n), slices=[20], wrap_timing=wrap_timing)
+    seq = seq_script.build_sequence(hw, fov=FOV, matrix=(n, n), slices=[20])
     d = seq.definitions
     kx, ky, t = adc_lines(seq, n)
     rows = (np.arange(n)[:, None] + np.arange(n)[None, :]) % n             # [shot, echo]
@@ -57,12 +84,8 @@ def test_rows_cycle_and_wrap_delay(hw, wrap_timing):
     assert np.all(np.diff(kx[:, 0], axis=-1) > 0) and np.all(np.diff(kx[:, 1], axis=-1) < 0)
 
     te = t.mean(-1)                                                        # [shot, echo], center of each line
-    expected = d["TE"] + np.arange(n) * d["EchoSpacing"] + (np.arange(n)[None, :] > n - 1 - np.arange(n)[:, None]) * d["WrapDelay"]
-    assert np.allclose(te, expected, atol=1e-7)
-    if wrap_timing == "pad":
-        assert d["WrapDelay"] == 0 and np.allclose(np.ptp(te, axis=0), 0, atol=1e-7)   # one TE per echo
-    else:
-        assert d["WrapDelay"] > 1e-4
+    assert d["WrapDelay"] == 0
+    assert np.allclose(te, d["TE"] + np.arange(n) * d["EchoSpacing"], atol=1e-7)  # one TE per echo, all shots
 
 
 def test_slice_subset_keeps_shot_period(hw):
@@ -73,14 +96,19 @@ def test_slice_subset_keeps_shot_period(hw):
     assert full.duration()[0] == pytest.approx(17 * full.definitions["ShotPeriod"])  # 16 shots + 1 dummy
 
 
-@pytest.mark.parametrize("wrap_timing, t2s_tol, b0_tol", [("pad", 1e-3, 0.05), ("ignore", 0.05, 2.0)])
-def test_recon_recovers_t2s_and_b0(hw, wrap_timing, t2s_tol, b0_tol):
+@pytest.mark.parametrize("echo_times", ["seq", "ge"])
+def test_recon_recovers_t2s_and_b0(hw, echo_times, t2s_tol=1e-3, b0_tol=0.05):
     """Signal from the sequence's own trajectory and sample times with a known T2* and B0 (KomaMRI's sign:
-    +df Hz -> exp(-i 2 pi df t)), 4 coils -> sort, ESPIRiT combination, fit. With "pad" the fit is exact; with
-    "ignore" the late rows after the wrap bias it slightly."""
-    n = 32
-    seq = seq_script.build_sequence(hw, fov=FOV, matrix=(n, n), fat_sat=False, slices=[20], wrap_timing=wrap_timing)
-    kx, ky, t = (a.ravel() for a in adc_lines(seq, n))
+    +df Hz -> exp(-i 2 pi df t)), 4 coils -> sort, ESPIRiT combination, fit. Every row of an echo is at one
+    TE, so the fit is exact. "ge": the samples come as GE plays them, with pge2's gaps between segments, and the fit
+    uses EchoTimesGE."""
+    n, per_segment = 32, 8
+    seq = seq_script.build_sequence(hw, fov=FOV, matrix=(n, n), fat_sat=False, slices=[20],
+                                    echoes_per_segment=per_segment)
+    kx, ky, t = adc_lines(seq, n)
+    if echo_times == "ge":
+        t = t + (1 + np.arange(n)[None, :, None] // per_segment) * seq_script.GE_SEGMENT_GAP
+    kx, ky, t = kx.ravel(), ky.ravel(), t.ravel()
     grid = (np.arange(n) - n // 2) * FOV[0] / n
     yy, xx = np.meshgrid(grid, grid, indexing="ij")
     disk = xx ** 2 + (yy / 0.8) ** 2 < 0.08 ** 2
@@ -95,7 +123,8 @@ def test_recon_recovers_t2s_and_b0(hw, wrap_timing, t2s_tol, b0_tol):
     signal = (decay * phase) @ sens.reshape(4, -1)[:, p].T                 # [samples, coils]
 
     d = seq.definitions
-    te = d["TE"] + np.arange(n) * d["EchoSpacing"]
+    te = np.asarray(d["EchoTimesGE" if echo_times == "ge" else "EchoTimes"], float)
+    assert np.allclose(np.asarray(d["EchoTimes"]), d["TE"] + np.arange(n) * d["EchoSpacing"])
     images = recon_script.combine(recon_script.sort_kspace(signal, 1, n, n), "espirit")[0]
     fit = recon_script.fit_maps(images, te)
     m = recon_script.interior(disk) & fit["support"]
