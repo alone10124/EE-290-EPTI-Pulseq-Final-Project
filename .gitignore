@@ -16,3 +16,6 @@ legacy/sequences/seq/
 
 # Generated sequence files: rebuild with python sequences/scripts/<name>.py configs/<run>.toml (or main.py)
 sequences/*.seq
+
+# macOS
+.DS_Store

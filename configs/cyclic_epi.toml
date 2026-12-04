@@ -10,21 +10,23 @@ recon = "cyclic_epi"            # recon/cyclic_epi.py
 [sequence]
 # Protocol. Any key left out falls back to the default at the top of the sequence script.
 fov = [0.220, 0.220]            # m, x (readout) and y (phase encode)
-matrix = [128, 128]             # nx, ny; ny shots of ny echoes each
-slab = 0.120                    # m, z coverage; contiguous slices
-slice_thickness = 3e-3          # m  -> 40 slices
+matrix = [64, 64]               # nx, ny; ny shots of ny echoes each. The GE scan loop grows as ny^2 x slices
+                                # (one block per echo): 64 x 64, 10 slices -> ~45k blocks, ~4 MB .pge
+slab = 0.050                    # m, z coverage; contiguous slices
+slice_thickness = 5e-3          # m  -> 10 slices
 flip_angle = 90                 # degrees
 rf_duration = 3e-3              # s
 time_bw_product = 4
-dwell = 4e-6                    # s, ADC dwell; multiple of the 2 us ADC raster
+dwell = 8e-6                    # s, ADC dwell; multiple of the 2 us ADC raster. 8 us: readout 13.3 mT/m (heating)
 fat_sat = true
 tr = 0.0                        # s, volume TR (= time between shots of a slice); 0 = as short as possible
 dummy_shots = 1                 # shots without ADC before the first acquired one (T1 steady state)
-wrap_timing = "ignore"          # "ignore": short blips, rows after the wrap blip come late (recon ignores it);
-                                # "pad": every blip as long as the wrap blip, so each echo has one TE
+slew = 90.0                     # T/m/s, design slew for all gradients (PNS: GE normal mode, < 80 % on the xrmw coil)
+prephaser_slew = 60.0           # T/m/s, prephaser block (x, y and z switch together there)
+echoes_per_segment = 16         # readout lobes per GE segment (scanner waveform memory); must divide ny
 # Which slices to write (indices, 0 = most inferior). A subset keeps the full sequence's shot period.
 slices = "all"                  # sequences/cyclic_epi.seq, for the scanner
-sim_slices = [20]               # sequences/cyclic_epi_sim.seq, for the simulator; [] = don't write it
+sim_slices = [5]                # sequences/cyclic_epi_sim.seq, for the simulator; [] = don't write it
 
 [simulation]
 spin_subsampling = 2            # phantom spin spacing = 0.5 mm * this; keep it well below the voxel size
@@ -37,16 +39,19 @@ relaxation = true               # false: no T1/T2* decay (debugging)
 
 [reconstruction]
 coil_combine = "espirit"        # "espirit" (maps from echo 0) or "rss" (magnitude only: no B0 map)
+echo_times = "seq"              # "seq": echo times as in the .seq (simulated data); "ge": with pge2's gaps between
+                                # segments (scanner data)
 
 [hardware]
 # GE Discovery MR750w (3 T), as in simple_epi.toml (sources there).
 name = "GE MR750w"
 B0 = 3.0                        # T
-max_grad = 33.0                 # mT/m
-max_slew = 120.0                # T/m/s
+max_grad = 33.0                 # mT/m, the limits the Berkeley pge2 conversion uses (pge2.opts); the MR750w itself
+max_slew = 120.0                # T/m/s  allows 44 mT/m and 200 T/m/s (simple_epi.toml), but at 44 mT/m the spoilers
+                                #        exceed GE's PNS normal mode
 rf_dead_time = 100e-6           # s
 rf_ringdown_time = 60e-6        # s
-adc_dead_time = 20e-6           # s
+adc_dead_time = 40e-6           # s
 grad_raster_time = 4e-6         # s
 rf_raster_time = 2e-6           # s
 adc_raster_time = 2e-6          # s
