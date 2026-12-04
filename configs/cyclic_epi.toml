@@ -42,11 +42,11 @@ coil_combine = "espirit"        # "espirit" (maps from echo 0) or "rss" (magnitu
 # GE Discovery MR750w (3 T), as in simple_epi.toml (sources there).
 name = "GE MR750w"
 B0 = 3.0                        # T
-max_grad = 44.0                 # mT/m
-max_slew = 200.0                # T/m/s
+max_grad = 33.0                 # mT/m
+max_slew = 120.0                # T/m/s
 rf_dead_time = 100e-6           # s
 rf_ringdown_time = 60e-6        # s
-adc_dead_time = 40e-6           # s
+adc_dead_time = 20e-6           # s
 grad_raster_time = 4e-6         # s
 rf_raster_time = 2e-6           # s
 adc_raster_time = 2e-6          # s

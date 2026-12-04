@@ -41,6 +41,7 @@ needs goes into the .seq [DEFINITIONS] instead of a separate meta file.
 """
 
 import argparse
+import copy
 
 import numpy as np
 import pypulseq as pp
@@ -52,16 +53,20 @@ from mrtools.seq.common import (interleaved_slice_order, make_epi_readout, make_
 
 def build_sequence(hw, fov=(220e-3, 220e-3), matrix=(128, 128), slab=120e-3, slice_thickness=3e-3, flip_angle=90,
                    rf_duration=3e-3, time_bw_product=4, dwell=4e-6, fat_sat=True, tr=0.0, dummy_shots=1,
-                   wrap_timing="ignore", slices="all", name="cyclic_epi"):
+                   wrap_timing="ignore", slices="all", name="cyclic_epi", pre_slew_scale=0.5):
     """Build the sequence for hardware profile ``hw`` and return it.
 
     Units are SI (m, s), ``flip_angle`` in degrees, ``tr`` the volume TR (0 = shortest). ``matrix`` is (nx, ny); there
     are ny shots of ny echoes. ``slices`` is ``"all"`` or a list of slice indices to keep (0 = most inferior); the shot
     period stays that of the full sequence. ``wrap_timing`` is ``"ignore"`` or ``"pad"`` (see the module doc).
+    ``pre_slew_scale`` scales the max slew used for the x/y prephasers and slice rephaser only: they play at the same
+    time on all three axes, so at full slew their combined PNS exceeds the GE limit.
     """
     if wrap_timing not in ("ignore", "pad"):
         raise ValueError(f"wrap_timing must be 'ignore' or 'pad', not {wrap_timing!r}")
     sys = hw.opts()
+    sys_pre = copy.deepcopy(sys)                      # slower slew, prephaser block only (PNS)
+    sys_pre.max_slew = sys.max_slew * pre_slew_scale
     nx, ny = matrix
     dk = 1 / fov[1]
     positions = slice_positions(slab, slice_thickness)
@@ -74,7 +79,7 @@ def build_sequence(hw, fov=(220e-3, 220e-3), matrix=(128, 128), slab=120e-3, sli
         flip_angle=np.deg2rad(flip_angle), duration=rf_duration, slice_thickness=slice_thickness, apodization=0.5,
         time_bw_product=time_bw_product, system=sys, return_gz=True, delay=sys.rf_dead_time, use="excitation")
     gx, adc = make_epi_readout(fov[0], nx, sys, dwell=dwell)
-    gx_pre = pp.make_trapezoid("x", system=sys, area=-gx.area / 2)
+    gx_pre = pp.make_trapezoid("x", system=sys_pre, area=-gx.area / 2)
     wrap = pp.make_trapezoid("y", system=sys, area=-(ny - 1) * dk)
     t_wrap = pp.calc_duration(wrap)
     if wrap_timing == "pad":    # same area, stretched to the wrap blip's duration
@@ -86,15 +91,17 @@ def build_sequence(hw, fov=(220e-3, 220e-3), matrix=(128, 128), slab=120e-3, sli
 
     # The y prephaser goes to row s: area (s - ny/2) dk. All prephaser blocks get the duration of the largest one, so
     # every shot has the same timing up to the wrap.
+    # gz_reph from make_sinc_pulse was designed at full slew, so rebuild it with sys_pre for the duration estimate.
     t_pre = max(pp.calc_duration(g) for g in
-                (gx_pre, gz_reph, pp.make_trapezoid("y", system=sys, area=ny / 2 * dk)))
+                (gx_pre, pp.make_trapezoid("z", system=sys_pre, area=gz_reph.area),
+                 pp.make_trapezoid("y", system=sys_pre, area=ny / 2 * dk)))
     t_pre = np.ceil(t_pre / hw.grad_raster_time - 1e-9) * hw.grad_raster_time
-    gx_pre = pp.make_trapezoid("x", system=sys, area=-gx.area / 2, duration=t_pre)
-    gz_reph = pp.make_trapezoid("z", system=sys, area=gz_reph.area, duration=t_pre)
+    gx_pre = pp.make_trapezoid("x", system=sys_pre, area=-gx.area / 2, duration=t_pre)
+    gz_reph = pp.make_trapezoid("z", system=sys_pre, area=gz_reph.area, duration=t_pre)
 
     def gy_pre(s):
         area = (s - ny / 2) * dk
-        return [pp.make_trapezoid("y", system=sys, area=area, duration=t_pre)] if area else []
+        return [pp.make_trapezoid("y", system=sys_pre, area=area, duration=t_pre)] if area else []
 
     # Timing. Shot 0 never wraps; every other shot wraps once, so it is the longest.
     t_ro, t_blip = pp.calc_duration(gx, adc), pp.calc_duration(blip)
