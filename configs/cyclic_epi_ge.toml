@@ -1,0 +1,39 @@
+# Cyclic EPI scanned on the GE MR750w (P-file), not simulated: recon only.
+#
+#   python main.py configs/cyclic_epi_ge.toml          # or: python recon/cyclic_epi.py configs/cyclic_epi_ge.toml
+#
+# The scan (2026-12, Charlie): P18432.7 from sequences/cyclic_epi.seq built with configs/cyclic_epi.toml at commit
+# 983653c, converted with cyclic2ge.m (TOPPE v6). Put the P-file and the .seq that was scanned in data/cyclic_epi_ge/
+# (not in git). Only the .seq's [DEFINITIONS] are read (matrix, slices, echo times).
+# Output: out/cyclic_epi_ge/.
+
+[general]
+sequence = "cyclic_epi"         # the sequence script the scan came from (not rebuilt: see simulate)
+recon = "cyclic_epi"            # recon/cyclic_epi.py
+simulate = false                # scanner data: main.py runs only the recon
+
+[reconstruction]
+seq = "data/cyclic_epi_ge/cyclic_epi.seq"   # the .seq that was scanned
+raw = "data/cyclic_epi_ge/P18432.7"         # the P-file (.7: read with mrtools.recon.pfile)
+coil_combine = "espirit"        # "espirit" or "rss"; with one receive channel (as in P18432) the image is used as is
+echo_times = "ge"               # scanner data: with the interpreter's gaps between segments (EchoTimesGE in the .seq)
+point_size = 2                  # bytes per real or imaginary sample: 2 = int16, 4 = int32 (extended dynamic range)
+plot_slices = [5]               # slices in the figures ("all" or indices, 0 = most inferior); all are saved in
+                                # recon.npz. 5 (z = 2.5 mm): a central slice with a large cross-section, and the one
+                                # cyclic_epi.toml simulates (sim_slices), so the two figures compare directly
+
+[hardware]
+# As in cyclic_epi.toml (every config has a hardware profile; the recon doesn't use it).
+name = "GE MR750w"
+B0 = 3.0                        # T
+max_grad = 33.0                 # mT/m
+max_slew = 120.0                # T/m/s
+rf_dead_time = 100e-6           # s
+rf_ringdown_time = 60e-6        # s
+adc_dead_time = 40e-6           # s
+grad_raster_time = 4e-6         # s
+rf_raster_time = 2e-6           # s
+adc_raster_time = 2e-6          # s
+block_duration_raster = 4e-6    # s
+ncoils = 32                     # receive channels on the scanner
+write_trid = true

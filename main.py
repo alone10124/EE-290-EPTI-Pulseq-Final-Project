@@ -2,6 +2,7 @@
 
     python main.py configs/simple_epi.toml             # or just: python main.py simple_epi
     python main.py configs/simple_epi.toml --skip-sim  # rebuild the sequence and redo the recon on existing data
+    python main.py configs/cyclic_epi_ge.toml          # [general] simulate = false: scanner data, recon only
 
 Everything else (protocol, slices to simulate, phantom options, coil combination, hardware) is in the config; see
 mrtools/config.py. The config's [general] section names the scripts; this file runs the same commands you would type:
@@ -36,6 +37,9 @@ def main(argv=None):
     path = str(path.resolve())
     cfg = config.load(path)
 
+    if not cfg.general.get("simulate", True):               # scanner data (e.g. configs/cyclic_epi_ge.toml)
+        run(f"recon/{cfg.general['recon']}.py", path)
+        return
     run(f"sequences/scripts/{cfg.general['sequence']}.py", path)
     if not args.skip_sim:
         run("sim/run_sim.py", path)

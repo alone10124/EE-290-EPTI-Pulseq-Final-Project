@@ -19,3 +19,6 @@ sequences/*.seq
 
 # macOS
 .DS_Store
+
+# Scanner data (P-files and the .seq files scanned), e.g. data/cyclic_epi_ge/ for configs/cyclic_epi_ge.toml
+data/

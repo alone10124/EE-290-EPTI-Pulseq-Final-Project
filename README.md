@@ -36,6 +36,10 @@ python recon/simple_epi.py configs/simple_epi.toml               # -> out/simple
 
 `python main.py configs/simple_epi.toml --skip-sim` reuses the existing raw data.
 
+Scanner data: `python main.py configs/cyclic_epi_ge.toml` reconstructs the cyclic EPI scan from the GE MR750w (a P-file
+and the scanned `.seq`, both in `data/cyclic_epi_ge/`, which is not in git). Its `[general] simulate = false` makes
+`main.py` run only the recon; `recon/cyclic_epi.py` reads a raw file ending in `.7` as a P-file.
+
 `recon.png` shows each reconstructed slice next to the image an ideal, fully sampled Cartesian scan would give
 (`rho * exp(-TE/T2*)`, band-limited to the same k-space and shaded by the same receive coils), and their difference.
 What remains in that difference is EPI physics (B0 distortion, T2* decay during the readout) plus any recon error. For
