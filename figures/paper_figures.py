@@ -5,8 +5,8 @@
 
 Figures and the runs they read (run each with python main.py configs/<run>.toml first):
     sequence    schematic only (no data): ky-t sampling of cyclic EPI and the y gradient of one shot
-    distortion  out/cyclic_epi_b0x1_128_sim/ (128 x 128, B0 x1): regular EPI vs cyclic echo vs ideal, echo images
-    maps        out/cyclic_epi_b0x1_128_sim/ (128 x 128, B0 x1): T2* and B0 maps vs truth, and decay curves
+    distortion  out/cyclic_epi_b0x2_128_sim/ (128 x 128, B0 x2): regular EPI vs cyclic echo vs ideal, echo images
+    maps        out/cyclic_epi_b0x2_128_sim/ (128 x 128, B0 x2): T2* and B0 maps vs truth, and decay curves
     scan        out/cyclic_epi_ge/        (GE MR750w, 64 x 64, 1 channel): echo images, regular EPI, T2* and B0 maps
 
 Colours: categorical lines use the dataviz reference palette's first slots (blue, orange, aqua; validated with its
@@ -157,7 +157,7 @@ def fig_sequence():
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-def fig_distortion(run="cyclic_epi_b0x1_128"):
+def fig_distortion(run="cyclic_epi_b0x2_128"):
     """Regular EPI vs the cyclic echo at the same TE vs the ideal image (B0 x3.5, 128 x 128), with the ideal head
     outline on each; then cyclic echo images along the decay on one gray scale."""
     r, out, defs, n = load_run(run)
@@ -186,21 +186,19 @@ def fig_distortion(run="cyclic_epi_b0x1_128"):
     h = show(axs[3], np.where(head, b0, np.nan), "B$_0$ (truth)", "RdBu_r", -blim, blim)
     cb = top.colorbar(h, ax=axs[3], shrink=0.85, aspect=14, pad=0.02)
     cb.set_label("Hz", labelpad=1), cb.outline.set_visible(False)
-    top.suptitle("phase encoding is vertical", fontsize=7, color=TEXT2, x=0.01, ha="left")
 
     pick = [0, n // 8, n // 4, n // 2, 3 * n // 4]
     ref = np.abs(r["echo_images"][0, 0])
     vmax2 = np.percentile(ref[head], 99)
     for ax, j in zip(bottom.subplots(1, 5), pick):
         show(ax, np.abs(r["echo_images"][0, j]), f"echo {j}\nTE {te[j] * 1e3:.0f} ms", vmin=0, vmax=vmax2)
-    bottom.suptitle("cyclic EPI echo images, one gray scale", fontsize=7, color=TEXT2, x=0.01, ha="left")
     return fig
 
 
 # ----------------------------------------------------------------------------------------------------------------------
 def fig_maps():
     """T2* and B0 fits vs truth (B0 x1, 128 x 128) and the decay in three voxels."""
-    r, out, defs, n = load_run("cyclic_epi_b0x1_128")
+    r, out, defs, n = load_run("cyclic_epi_b0x2_128")
     te = r["te"]
     t = truth_at(out, defs, n, te[0])
     head = t["rho"][0] > 0
@@ -215,7 +213,7 @@ def fig_maps():
     left, right = fig.subfigures(1, 2, width_ratios=[1.75, 1], wspace=0.02)
     axs = left.subplots(2, 3)
     rows = [(t2_fit, t2_true, "T$_2^*$", "ms", "viridis", (20, 80), 10, e_t2),
-            (b0_fit, b0_true, "B$_0$", "Hz", "RdBu_r", (-40, 40), 2, e_b0)]
+            (b0_fit, b0_true, "B$_0$", "Hz", "RdBu_r", (-70, 70), 2, e_b0)]
     for i, (fit, true, name, unit, cmap, lim, elim, err) in enumerate(rows):
         show(axs[i, 0], np.where(show_mask, fit, np.nan), f"{name} fit", cmap, *lim)
         h = show(axs[i, 1], np.where(show_mask, true, np.nan), f"{name} truth", cmap, *lim)
@@ -295,8 +293,6 @@ def fig_scan(slice_index=5):
     b[3].set_xlabel("TE (ms)")
     b[3].set_ylabel("$k_y$ (lines)")
     b[3].set_title(f"$k_y$ of the k-space peak\n(fit: {a * 1e-3:+.2f} lines/ms,\n= {a / 0.22 / 1e3:+.1f} Hz/mm along $y$)", loc="left")
-    top.suptitle(f"slice {slice_index} (z = {r['slice_positions'][slice_index] * 1e3:.1f} mm), one receive channel; "
-                 "the cyclic echoes share one gray scale", fontsize=7, color=TEXT2, x=0.01, ha="left")
     return fig
 
 
