@@ -326,7 +326,9 @@ def main(argv=None):
     if kspace.shape[2] == 1:
         method = "1 channel"
     images = combine(kspace, method)
-    epi = combine(regular_epi_kspace(kspace), method)[:, 0]
+    # regular EPI (display only): root-sum-of-squares. ESPIRiT maps estimated from the distorted EPI data itself mask
+    # out the region where B0 compresses or stretches the image, which shows as a black hole, not as distortion.
+    epi = combine(regular_epi_kspace(kspace), "rss" if method == "espirit" else method)[:, 0]
     epi_te = te[ny // 2]                                    # shot 0 crosses ky = 0 at echo ny/2
     order = np.argsort(positions)                           # acquisition order -> increasing z
     images, epi, positions = images[order], epi[order], positions[order]
