@@ -51,7 +51,8 @@ def main(argv=None):
     positions, indices = positions[order], indices[order]
 
     spins = ph.make_phantom(positions, indices, ss=opts.get("spin_subsampling", 1), fat=opts.get("fat", "water"),
-                            b0_scale=opts.get("b0_scale", 1.0), B0=hw.B0, relaxation=opts.get("relaxation", True))
+                            b0_scale=opts.get("b0_scale", 1.0), B0=hw.B0, relaxation=opts.get("relaxation", True),
+                            kind=opts.get("phantom", "2d"), z_margin=opts.get("z_margin", 0.005))
     scanner = hw.make_scanner()
     print(f"phantom: {len(spins)} spins, slices {indices.tolist()} at z = {np.round(positions * 1e3, 1).tolist()} mm; "
           f"{hw.ncoils} coils; {opts.get('threads', julia_threads())} of {julia_threads()} Julia threads")
@@ -60,7 +61,10 @@ def main(argv=None):
     out = cfg.sim_raw.parent
     out.mkdir(parents=True, exist_ok=True)
     np.savez(cfg.sim_raw, signal=signal)
-    ph.save_truth(out / "truth.npz", spins, positions, ph.coil_rss(scanner, spins))
+    # Ground truth: the spins inside their slice (all of them for a 2D phantom; a 3D slab also has spins beyond the
+    # slice edges, which the RF pulse's transition band excites a little but which the true maps leave out)
+    keep = ph.in_slice(spins, positions, float(np.atleast_1d(d["FOV"])[2]))
+    ph.save_truth(out / "truth.npz", ph.subset(spins, keep), positions, ph.coil_rss(scanner, spins)[keep])
     print(f"simulated {seq_path.name} in {secs:.1f} s: {signal.shape[0]} samples x {signal.shape[1]} coils "
           f"-> {config.display_path(cfg.sim_raw)}, truth.npz")
 

@@ -9,6 +9,14 @@ falls short in three ways, which this module fixes:
   gradient spoilers dephase nothing (every spin of a slice gets the same phase), so a fat-sat pulse doesn't suppress
   fat in the simulation (fat signal ratio with/without fat-sat: 1.00 here, 0.53 with spins spread over +-1 mm).
 * A smooth synthetic B0 field map (Hz) per slice, so the simulation shows realistic EPI distortion.
+* Optional 3D phantom (``kind="3d"``): KomaMRI's ``brain_phantom3D`` (same BrainWeb model, 0.5 mm grid in z too).
+  Each slice keeps only the spins within ``z_margin`` of its center (default 5 mm, i.e. a 5 mm slice plus 2.5 mm on
+  each side for the RF pulse's transition band), so one slice of a full 3D head is simulated at the cost of a few mm
+  of spins. The spins of each slice now spread through the slice thickness, so through-slice B0 dephasing, the real
+  slice profile and spoiling along z are all simulated. BrainWeb z index 180 (the volume's middle) is put at z = 0.
+  The volume is rotated by 90 degrees in-plane like the 2D phantom's odd slices, and the field map gets a z dependence
+  (``_field_map_3d``); in slice 5 the head points the same way as in the 2D phantom and the in-plane field map at the
+  slice center equals the 2D one, so 2D and 3D runs compare directly.
 * KomaMRI's simulator ignores the phantom's ``T2s`` field: KomaMRICore only uses T2 (checked in the KomaMRICore 0.14
   source: ``T2s`` appears only in its precompile example). A gradient-echo signal decays with T2*, so we set
   ``T2 := T2*``, i.e. intravoxel dephasing is modeled as a mono-exponential decay.
@@ -72,7 +80,53 @@ def _field_map(x, y, slice_index):
     return hot + lin
 
 
-def make_phantom(slice_positions, slice_indices=None, ss=4, fat="water", b0_scale=1.0, B0=3.0, relaxation=True):
+# BrainWeb 3D z index placed at z = 0 (KomaMRI's docstring: "180 is center"), and its native spacing (m)
+BRAIN3D_CENTER_INDEX = 180
+BRAINWEB_SPACING = 0.5e-3
+
+
+def _field_map_3d(x, y, z):
+    """3D synthetic B0 map (Hz): slice 5's 2D map (``_field_map`` with an odd index: a -30 Hz hole plus 50 Hz/m in y)
+    with the hole made a 3D Gaussian centered one width (25 mm) below slice 5 (z = 2.5 mm). Its amplitude is scaled by
+    e^0.5 so that at z = 2.5 mm the in-plane map equals the 2D one; through the slice it then changes by 1.2 Hz/mm at
+    the hole's center (6 Hz across 5 mm), times ``b0_scale``. Real through-plane gradients near the sinuses at 3 T are
+    a few Hz/mm."""
+    sigma, z0 = 0.025, 0.0025 - 0.025
+    hot = -30.0 * np.exp(0.5) * np.exp(-((x + 0.04) ** 2 + (y + 0.03) ** 2 + (z - z0) ** 2) / (2 * sigma ** 2))
+    return hot + 50.0 * y
+
+
+def _brain3d_slab(z_center, z_margin, ss):
+    """Spins of KomaMRI's 3D brain phantom within ``z_margin`` (m) of ``z_center`` (m), on its z grid (BrainWeb index
+    ``BRAIN3D_CENTER_INDEX`` at z = 0), with in-plane subsampling ``ss``. Returns x, y, z and the tissue arrays."""
+    from komamripy import get_julia
+
+    jl = get_julia()                                       # Julia session with `using KomaMRI` done
+    lo = BRAIN3D_CENTER_INDEX + int(np.ceil((z_center - z_margin) / BRAINWEB_SPACING - 1e-9))
+    hi = BRAIN3D_CENTER_INDEX + int(np.floor((z_center + z_margin) / BRAINWEB_SPACING + 1e-9))
+    obj = jl.seval("(ss, a, b) -> KomaMRI.brain_phantom3D(; ss=[ss, ss, 1], start_end=[a, b])")(int(ss), lo, hi)
+    arr = {k: np.asarray(getattr(obj, k), dtype=float) for k in ("x", "y", "z", "ρ", "T1", "T2", "T2s", "Δw")}
+    # KomaMRI centers z on the middle of start_end; move it so index BRAIN3D_CENTER_INDEX is at z = 0
+    arr["z"] = arr["z"] + ((lo + hi) / 2 - BRAIN3D_CENTER_INDEX) * BRAINWEB_SPACING
+    # rotate by 90 degrees, (x, y) -> (y, -x), as make_phantom does for the 2D phantom's odd slices: then the head
+    # in slice 5 points the same way in 2D and 3D runs and the field map's hole sits at the same place in the head
+    arr["x"], arr["y"] = arr["y"], -arr["x"]
+    return arr
+
+
+def in_slice(ph, slice_positions, thickness):
+    """Spins inside their slice (|z - slice center| <= thickness / 2): the ones the ground truth is made of. A 2D
+    phantom's spins all sit at the slice centers, so this is all of them."""
+    return np.abs(ph.z - np.asarray(slice_positions)[ph.slice_id]) <= thickness / 2 + 1e-9
+
+
+def subset(ph, keep):
+    """The spins of ``ph`` where ``keep`` is True."""
+    return SpinPhantom(*(None if getattr(ph, f) is None else getattr(ph, f)[keep] for f in SPIN_FIELDS))
+
+
+def make_phantom(slice_positions, slice_indices=None, ss=4, fat="water", b0_scale=1.0, B0=3.0, relaxation=True,
+                 kind="2d", z_margin=0.005):
     """Build the multi-slice phantom.
 
     Parameters
@@ -84,11 +138,26 @@ def make_phantom(slice_positions, slice_indices=None, ss=4, fat="water", b0_scal
     fat : "water" (fat spins get no chemical shift) or "3T" (-3.4 ppm at ``B0``).
     b0_scale : multiplies the synthetic field map (0 turns B0 inhomogeneity off).
     relaxation : False sets T1, T2 and T2* to 1000 s (no decay), for debugging.
+    kind : "2d" (copies of ``brain_phantom2D`` on the slice planes) or "3d" (each slice cut from ``brain_phantom3D``:
+        spins within ``z_margin`` (m) of its center, 0.5 mm apart in z; see the module doc).
     """
     import komamripy as km
 
     if slice_indices is None:
         slice_indices = range(len(slice_positions))
+    fat_hz = -3.4e-6 * GAMMA_HZ_PER_T * B0 if fat == "3T" else 0.0
+    if kind == "3d":
+        parts = []
+        for k, z in enumerate(slice_positions):
+            a = _brain3d_slab(z, z_margin, ss)
+            t1, t2, t2s = (a["T1"], a["T2"], a["T2s"]) if relaxation else (np.full_like(a["T1"], 1e3),) * 3
+            is_fat = a["Δw"] != 0
+            df = b0_scale * _field_map_3d(a["x"], a["y"], a["z"]) + np.where(is_fat, fat_hz, 0.0)
+            parts.append(SpinPhantom(x=a["x"], y=a["y"], z=a["z"], rho=a["ρ"], t1=t1, t2=t2, t2s=t2s, df_hz=df,
+                                     slice_id=np.full(len(a["x"]), k), is_fat=is_fat))
+        return SpinPhantom(*(np.concatenate([getattr(p, f) for p in parts]) for f in SPIN_FIELDS))
+    if kind != "2d":
+        raise ValueError(f"phantom kind must be '2d' or '3d', not {kind!r}")
     base = km.brain_phantom2D(ss=ss)
     x0, y0 = np.asarray(base.x, dtype=float), np.asarray(base.y, dtype=float)
     rho0, t10 = np.asarray(base.ρ, dtype=float), np.asarray(base.T1, dtype=float)
@@ -96,7 +165,6 @@ def make_phantom(slice_positions, slice_indices=None, ss=4, fat="water", b0_scal
     if not relaxation:
         t10, t20, t2s0 = (np.full_like(t10, 1e3) for _ in range(3))
     is_fat = np.asarray(base.Δw, dtype=float) != 0
-    fat_hz = -3.4e-6 * GAMMA_HZ_PER_T * B0 if fat == "3T" else 0.0
 
     parts = []
     for k, (z, index) in enumerate(zip(slice_positions, slice_indices)):
