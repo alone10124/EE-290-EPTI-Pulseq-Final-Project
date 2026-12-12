@@ -42,7 +42,7 @@ fat = "water"                   # "water": fat has no chemical shift; "3T": fat 
 b0_scale = 1.0                  # scale of the synthetic B0 map: the phantom's original field (up to ~-30 Hz in
                                 # slice 5); see cyclic_epi.toml for scale 4
 relaxation = true               # false: no T1/T2* decay (debugging)
-# threads = 4                   # optional: cap KomaMRI's threads (default: all cores). Each thread keeps its own copy of
+threads = 8                     # 8: ~7 GB free on the laptop (16 threads peak ~7.7 GB). Optional: cap KomaMRI's threads (default: all cores). Each thread keeps its own copy of
                                 # the signal: 128^3 samples x 8 coils is 270 MB per thread
 
 [reconstruction]
