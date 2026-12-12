@@ -5,7 +5,7 @@
 
 Figures and the runs they read (run each with python main.py configs/<run>.toml first):
     sequence    schematic only (no data): ky-t sampling of cyclic EPI and the y gradient of one shot
-    distortion  out/cyclic_epi_128_sim/   (128 x 128, B0 x3.5): regular EPI vs cyclic echo vs ideal, and echo images
+    distortion  out/cyclic_epi_b0x1_128_sim/ (128 x 128, B0 x1): regular EPI vs cyclic echo vs ideal, echo images
     maps        out/cyclic_epi_b0x1_128_sim/ (128 x 128, B0 x1): T2* and B0 maps vs truth, and decay curves
     scan        out/cyclic_epi_ge/        (GE MR750w, 64 x 64, 1 channel): echo images, regular EPI, T2* and B0 maps
 
@@ -157,10 +157,10 @@ def fig_sequence():
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-def fig_distortion():
+def fig_distortion(run="cyclic_epi_b0x1_128"):
     """Regular EPI vs the cyclic echo at the same TE vs the ideal image (B0 x3.5, 128 x 128), with the ideal head
     outline on each; then cyclic echo images along the decay on one gray scale."""
-    r, out, defs, n = load_run("cyclic_epi_128")
+    r, out, defs, n = load_run(run)
     te = r["te"]
     je = n // 2                                        # cyclic echo at the regular EPI's effective TE
     assert np.isclose(te[je], r["epi_te"], atol=1e-6), (te[je], r["epi_te"])
@@ -180,15 +180,13 @@ def fig_distortion():
     panels = [(epi, f"regular EPI (shot 0)\nTE {r['epi_te'] * 1e3:.0f} ms"),
               (cyc, f"cyclic EPI, echo {je}\nTE {te[je] * 1e3:.0f} ms"),
               (ideal, f"ideal scan at\nTE {te[je] * 1e3:.0f} ms")]
-    edge = outline(head)
     for ax, (img, title) in zip(axs, panels):
         show(ax, img, title, vmin=0, vmax=vmax)
-        ax.contour(edge, [0.5], colors=[SERIES[1]], linewidths=0.7)
-    h = show(axs[3], np.where(head, b0, np.nan), "B$_0$ (truth)", "RdBu_r", -120, 120)
+    blim = 10 * np.ceil(np.abs(b0[head]).max() / 10)
+    h = show(axs[3], np.where(head, b0, np.nan), "B$_0$ (truth)", "RdBu_r", -blim, blim)
     cb = top.colorbar(h, ax=axs[3], shrink=0.85, aspect=14, pad=0.02)
     cb.set_label("Hz", labelpad=1), cb.outline.set_visible(False)
-    top.suptitle("orange: outline of the head in the ideal image; phase encoding is vertical", fontsize=7,
-                 color=TEXT2, x=0.01, ha="left")
+    top.suptitle("phase encoding is vertical", fontsize=7, color=TEXT2, x=0.01, ha="left")
 
     pick = [0, n // 8, n // 4, n // 2, 3 * n // 4]
     ref = np.abs(r["echo_images"][0, 0])
@@ -223,8 +221,7 @@ def fig_maps():
         h = show(axs[i, 1], np.where(show_mask, true, np.nan), f"{name} truth", cmap, *lim)
         cb = left.colorbar(h, ax=axs[i, :2], shrink=0.75, pad=0.02, aspect=12)
         cb.set_label(unit, labelpad=1), cb.outline.set_visible(False)
-        h = show(axs[i, 2], np.where(m, fit - true, np.nan), f"fit $-$ truth\n(median |error|\n{err:.2f} {unit})",
-                 "RdBu_r", -elim, elim)
+        h = show(axs[i, 2], np.where(m, fit - true, np.nan), "fit $-$ truth", "RdBu_r", -elim, elim)
         cb = left.colorbar(h, ax=axs[i, 2], shrink=0.75, pad=0.02, aspect=12)
         cb.set_label(unit, labelpad=1), cb.outline.set_visible(False)
 
@@ -236,15 +233,15 @@ def fig_maps():
         iy, ix = np.unravel_index(np.argmax(np.where(cand, imgs[0], 0)), imgs[0].shape)
         y = imgs[:, iy, ix] / imgs[0, iy, ix]
         fit = np.abs(r["s0"][0, iy, ix]) * np.exp(-te / r["t2s"][0, iy, ix]) / imgs[0, iy, ix]
-        ax.semilogy(te * 1e3, y, "o", ms=2.0, color=c, mec="none")
-        ax.semilogy(te * 1e3, fit, "-", color=c, lw=0.9,
+        ax.semilogy(te * 1e3, fit, "-", color=c, lw=0.8, zorder=2)
+        ax.semilogy(te[::4] * 1e3, y[::4], "o", ms=3.5, color=c, mec="white", mew=0.5, zorder=3,
                     label=f"{tissue}: fit {t2_fit[iy, ix]:.1f}, truth {t2_true[iy, ix]:.0f} ms")
     ax.legend(loc="upper right", frameon=False, handlelength=1.2, borderaxespad=0.2)
     ax.set_xlabel("TE (ms)")
     ax.set_ylabel("|signal| / |signal at echo 0|")
     ax.set_xlim(0, te[-1] * 1e3 * 1.02)
     ax.set_ylim(top=3)
-    ax.set_title("decay in one voxel per tissue\n(points: echo images, lines: fit)", loc="left")
+    ax.set_title("decay in one voxel per tissue\n(points: every 4th echo image, lines: fit)", loc="left")
     return fig
 
 
