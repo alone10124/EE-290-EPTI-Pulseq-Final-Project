@@ -103,12 +103,12 @@ def fig_sequence():
             a.plot([k, k + 1], [rows[k], rows[k + 1]], "--", color=c, lw=1, zorder=2)
         a.annotate(f"shot {s}", (N - 1 + 0.25, rows[-1]), color="#191919", va="center", fontsize=7)
     a.add_patch(Rectangle((jbox - 0.4, -0.6), 0.8, N + 0.2, fill=False, ec="#191919", lw=1, zorder=4))
-    a.text(jbox, N - 0.15, f"echo {jbox}:\nall ky lines", ha="center", va="bottom", fontsize=7)
-    a.set_xlabel("echo index j (echo time TE$_j$)")
-    a.set_ylabel("ky line r(s, j) = (s + j) mod N")
+    a.text(jbox, N - 0.15, f"echo {jbox}:\nall $k_y$ lines", ha="center", va="bottom", fontsize=7)
+    a.set_xlabel("echo index $i$ (echo time TE$_i$)")
+    a.set_ylabel("$k_y$ line $r(s, i) = (s + i)$ mod $N$")
     a.set_xticks(j), a.set_yticks(j)
     a.set_xlim(-0.6, N + 0.9), a.set_ylim(-0.8, N + 1.2)
-    a.set_title("(a) ky-t sampling, N = 8 (gray: other shots)", loc="left")
+    a.set_title("(a) $k_y$–$t$ sampling, $N$ = 8 (gray: other shots)", loc="left")
 
     # (b) G_y of shot s = 2 (schematic units: one blip area moves one line)
     s, dt = 2, 1.0
@@ -141,13 +141,13 @@ def fig_sequence():
         b.text(t0 + ro / 2, 0.12, str((s + k) % N), ha="center", fontsize=6.5, color=TEXT2)
     kw = (N - 1) - s                                  # gap index of the wrap
     tw = lobe_starts[kw] + ro + dt / 2
-    b.annotate("wrap-around blip\n(-(N-1) lines)", (tw, -0.12 * (N - 1) / 0.75 * 0.6), (tw + 2.2, -0.75),
+    b.annotate("wrap-around blip\n($-(N-1)$ lines)", (tw, -0.12 * (N - 1) / 0.75 * 0.6), (tw + 2.2, -0.75),
                fontsize=7, arrowprops=dict(arrowstyle="-", color=TEXT2, lw=0.6), va="center")
-    b.annotate("+1-line blips: the wrap waveform\nscaled by -1/(N-1)", (lobe_starts[4] - dt / 2, 0.16),
+    b.annotate("+1-line blips: the wrap waveform\nscaled by $-1/(N-1)$", (lobe_starts[4] - dt / 2, 0.16),
                (lobe_starts[3] - 0.5, 0.8), fontsize=7, arrowprops=dict(arrowstyle="-", color=TEXT2, lw=0.6))
-    b.annotate("prephaser to line s", (pre_end / 2, -0.3), (pre_end + 1.0, -0.55), fontsize=7, va="center",
+    b.annotate("prephaser to line $s$", (pre_end / 2, -0.3), (pre_end + 1.0, -0.55), fontsize=7, va="center",
                arrowprops=dict(arrowstyle="-", color=TEXT2, lw=0.6))
-    b.text(lobe_starts[0], 0.3, "ky line read by each lobe:", fontsize=6.5, color=TEXT2, va="bottom")
+    b.text(lobe_starts[0], 0.3, "$k_y$ line read by each lobe:", fontsize=6.5, color=TEXT2, va="bottom")
     b.set_ylim(-1.3, 1.1)
     b.set_yticks([]), b.set_xticks([])
     b.set_xlabel("time (shaded: readout lobes, all equally spaced)")
@@ -293,8 +293,8 @@ def fig_scan(slice_index=5):
     b[3].plot(te[use] * 1e3, a * te[use] + c, "-", color="#191919", lw=0.9)
     b[3].axhline(-imgs.shape[-2] // 2, color="#c8c8c8", lw=0.6, zorder=0)
     b[3].set_xlabel("TE (ms)")
-    b[3].set_ylabel("ky (lines)")
-    b[3].set_title(f"ky of the k-space peak\n(fit: {a * 1e-3:+.2f} lines/ms,\n= {a / 0.22 / 1e3:+.1f} Hz/mm along y)", loc="left")
+    b[3].set_ylabel("$k_y$ (lines)")
+    b[3].set_title(f"$k_y$ of the k-space peak\n(fit: {a * 1e-3:+.2f} lines/ms,\n= {a / 0.22 / 1e3:+.1f} Hz/mm along $y$)", loc="left")
     top.suptitle(f"slice {slice_index} (z = {r['slice_positions'][slice_index] * 1e3:.1f} mm), one receive channel; "
                  "the cyclic echoes share one gray scale", fontsize=7, color=TEXT2, x=0.01, ha="left")
     return fig
