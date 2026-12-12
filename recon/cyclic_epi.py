@@ -245,8 +245,9 @@ def plot(images, epi, epi_te, fits, te, positions, truth, path, maps_path, label
               "RdBu_r", (-10, 10), bar=True)
         if b0 is not None:
             true_b0 = np.where(head, truth["b0_hz"][j], np.nan)
-            panel(fig_m, mrow[3], b0, f"B0 fit (Hz), median error {err['b0_hz']:.2f} Hz", "RdBu_r", (-60, 60), bar=True)
-            panel(fig_m, mrow[4], true_b0, "B0 truth (Hz)", "RdBu_r", (-60, 60), bar=True)
+            blim = max(60.0, 10 * np.ceil(np.nanmax(np.abs(true_b0)) / 10))         # colour range: the whole map
+            panel(fig_m, mrow[3], b0, f"B0 fit (Hz), median error {err['b0_hz']:.2f} Hz", "RdBu_r", (-blim, blim), bar=True)
+            panel(fig_m, mrow[4], true_b0, "B0 truth (Hz)", "RdBu_r", (-blim, blim), bar=True)
             panel(fig_m, mrow[5], np.where(err["mask"], b0 - true_b0, np.nan), "B0 fit - truth (Hz), interior",
                   "RdBu_r", (-2, 2), bar=True)
     for f, ax, p in ((fig, axes, path), (fig_m, axes_m, maps_path)):

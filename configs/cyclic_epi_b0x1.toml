@@ -1,0 +1,69 @@
+# Cyclic EPI simulation with the synthetic B0 map at its original strength (b0_scale = 1), for the paper's mapping-
+# accuracy numbers. Identical to cyclic_epi.toml (scale 4, which shows the regular EPI image's distortion) otherwise.
+# Run: python main.py configs/cyclic_epi_b0x1.toml  -> out/cyclic_epi_b0x1_sim/
+#
+# Cyclic EPI on the GE MR750w. Output files are named after this file:
+#   sequences/cyclic_epi.seq, sequences/cyclic_epi_sim.seq, out/cyclic_epi_sim/
+# Run everything with:  python main.py configs/cyclic_epi.toml
+# All values are in SI units (m, s, T) unless the comment says otherwise. Protocol and hardware match simple_epi.toml.
+
+[general]
+sequence = "cyclic_epi"         # sequences/scripts/cyclic_epi.py
+recon = "cyclic_epi"            # recon/cyclic_epi.py
+
+[sequence]
+# Protocol. Any key left out falls back to the default at the top of the sequence script.
+fov = [0.220, 0.220]            # m, x (readout) and y (phase encode)
+matrix = [64, 64]               # nx, ny; ny shots of ny echoes each. The GE scan loop grows as ny^2 x slices
+                                # (one block per echo): 64 x 64, 10 slices -> ~45k blocks, ~4 MB .pge
+slab = 0.050                    # m, z coverage; contiguous slices
+slice_thickness = 5e-3          # m  -> 10 slices
+flip_angle = 90                 # degrees
+rf_duration = 3e-3              # s
+time_bw_product = 4
+dwell = 8e-6                    # s, ADC dwell; multiple of the 2 us ADC raster. 8 us: readout 13.3 mT/m (heating)
+fat_sat = true
+tr = 0.0                        # s, volume TR (= time between shots of a slice); 0 = as short as possible
+dummy_shots = 1                 # shots without ADC before the first acquired one (T1 steady state)
+slew = 90.0                     # T/m/s, design slew for all gradients (PNS: GE normal mode, < 80 % on the xrmw coil)
+prephaser_slew = 60.0           # T/m/s, prephaser block (x, y and z switch together there)
+echoes_per_segment = 16         # readout lobes per GE segment (scanner waveform memory); must divide ny
+# Which slices to write (indices, 0 = most inferior). A subset keeps the full sequence's shot period.
+slices = "all"                  # sequences/cyclic_epi.seq, for the scanner
+sim_slices = [5]                # sequences/cyclic_epi_sim.seq, for the simulator; [] = don't write it
+
+[simulation]
+spin_subsampling = 2            # phantom spin spacing = 0.5 mm * this; keep it well below the voxel size
+ncoils = 8                      # receive channels to simulate (overrides hardware.ncoils; 128^3 samples x 32 coils is ~1 GB)
+fat = "water"                   # "water": fat has no chemical shift; "3T": fat at -3.4 ppm. "water" because the fat-sat
+                                # pulse can't suppress fat in this simulation (each slice's spins lie on one z plane, so
+                                # its spoiler dephases nothing), and unsuppressed fat beats against water in edge voxels
+                                # (436 Hz, aliased to ~295 Hz at this echo spacing), scattering their T2* decay
+b0_scale = 1.0                  # scale of the synthetic B0 map: the phantom's original field (up to ~-30 Hz in
+                                # slice 5); see cyclic_epi.toml for scale 4
+relaxation = true               # false: no T1/T2* decay (debugging)
+# threads = 4                   # optional: cap KomaMRI's threads (default: all cores). Each thread keeps its own copy of
+                                # the signal: 128^3 samples x 8 coils is 270 MB per thread
+
+[reconstruction]
+coil_combine = "espirit"        # "espirit" (maps from echo 0) or "rss" (magnitude only: no B0 map)
+echo_times = "seq"              # "seq": echo times as in the .seq (simulated data); "ge": with pge2's gaps between
+                                # segments (scanner data)
+plot_slices = "all"             # slices in the figures: "all" or indices (0 = most inferior); all are reconstructed
+
+[hardware]
+# GE Discovery MR750w (3 T), as in simple_epi.toml (sources there).
+name = "GE MR750w"
+B0 = 3.0                        # T
+max_grad = 33.0                 # mT/m, the limits the Berkeley pge2 conversion uses (pge2.opts); the MR750w itself
+max_slew = 120.0                # T/m/s  allows 44 mT/m and 200 T/m/s (simple_epi.toml), but at 44 mT/m the spoilers
+                                #        exceed GE's PNS normal mode
+rf_dead_time = 100e-6           # s
+rf_ringdown_time = 60e-6        # s
+adc_dead_time = 40e-6           # s
+grad_raster_time = 4e-6         # s
+rf_raster_time = 2e-6           # s
+adc_raster_time = 2e-6          # s
+block_duration_raster = 4e-6    # s
+ncoils = 32                     # receive channels on the scanner
+write_trid = true               # TRID labels at segment starts (GE pge2 needs them)

@@ -35,7 +35,9 @@ fat = "water"                   # "water": fat has no chemical shift; "3T": fat 
                                 # pulse can't suppress fat in this simulation (each slice's spins lie on one z plane, so
                                 # its spoiler dephases nothing), and unsuppressed fat beats against water in edge voxels
                                 # (436 Hz, aliased to ~295 Hz at this echo spacing), scattering their T2* decay
-b0_scale = 1.0                  # scale of the synthetic B0 map (0 = off)
+b0_scale = 4.0                  # scale of the synthetic B0 map (0 = off). 4: up to ~-120 Hz in slice 5, ~10 px of shift
+                                # in the regular EPI image (11.4 Hz/px), so its distortion shows; 1 gives < 3 px. Keep
+                                # |B0| < 1 / (4 EchoSpacing) (~180 Hz), the range the cyclic recon's B0 fit can measure
 relaxation = true               # false: no T1/T2* decay (debugging)
 # threads = 4                   # optional: cap KomaMRI's threads (default: all cores). Each thread keeps its own copy of
                                 # the signal: 128^3 samples x 8 coils is 270 MB per thread

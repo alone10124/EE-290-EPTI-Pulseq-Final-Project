@@ -22,3 +22,6 @@ sequences/*.seq
 
 # Scanner data (P-files and the .seq files scanned), e.g. data/cyclic_epi_ge/ for configs/cyclic_epi_ge.toml
 data/
+
+# Overleaf paper (its own git repo, synced with Overleaf; its .git/config holds the Overleaf token)
+paper/
