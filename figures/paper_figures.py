@@ -244,16 +244,8 @@ def fig_maps():
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-def kspace_peak_ky(images):
-    """ky line (relative to the center) where |k| peaks, per echo image [echo, y, x] (centered FFT)."""
-    k = np.abs(np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(images, axes=(-2, -1))), axes=(-2, -1)))
-    n = images.shape[-2]
-    return np.array([np.unravel_index(kj.argmax(), kj.shape)[0] - n // 2 for kj in k])
-
-
 def fig_scan(slice_index=5):
-    """GE MR750w phantom scan, one slice: regular EPI and cyclic echo images, T2* and B0 maps, the mean decay and
-    the drift of the k-space peak along ky with TE (a linear field gradient along y)."""
+    """GE MR750w phantom scan, one slice: regular EPI and cyclic echo images, T2* and B0 maps, and the mean decay."""
     r = dict(np.load(REPO / "out" / "cyclic_epi_ge" / "recon.npz"))
     te, imgs = r["te"], np.abs(r["echo_images"][slice_index])
     sup = r["support"][slice_index]
@@ -266,7 +258,7 @@ def fig_scan(slice_index=5):
     for ax, j in zip(axs[1:], [0, 8, 16, 32]):
         show(ax, imgs[j], f"cyclic echo {j}\nTE {te[j] * 1e3:.1f} ms", vmin=0, vmax=vmax)
 
-    b = bottom.subplots(1, 4, width_ratios=[1, 1, 1.3, 1.3])
+    b = bottom.subplots(1, 3, width_ratios=[1, 1, 1.6])
     cut = lambda img: img[16:48, 16:48]                  # the object fills the central 32 x 32 pixels
     h = show(b[0], cut(np.where(sup, r["t2s"][slice_index] * 1e3, np.nan)), "T$_2^*$ fit (zoom 2x)", "viridis", 0, 120)
     cb = bottom.colorbar(h, ax=b[0], shrink=0.8, aspect=12, pad=0.02); cb.set_label("ms", labelpad=1)
@@ -283,16 +275,6 @@ def fig_scan(slice_index=5):
     b[2].set_ylabel("|signal| / echo 0")
     b[2].set_title("mean over the object", loc="left")
 
-    ky = kspace_peak_ky(r["echo_images"][slice_index])
-    edge = np.abs(ky) >= imgs.shape[-2] // 2 - 1                  # peak at (or next to) the edge of k-space
-    use = np.arange(len(te)) < (np.argmax(edge) if edge.any() else len(te))    # fit only until it gets there
-    a, c = np.polyfit(te[use], ky[use], 1)
-    b[3].plot(te * 1e3, ky, "o", ms=2.0, color=SERIES[0], mec="none")
-    b[3].plot(te[use] * 1e3, a * te[use] + c, "-", color="#191919", lw=0.9)
-    b[3].axhline(-imgs.shape[-2] // 2, color="#c8c8c8", lw=0.6, zorder=0)
-    b[3].set_xlabel("TE (ms)")
-    b[3].set_ylabel("$k_y$ (lines)")
-    b[3].set_title(f"$k_y$ of the k-space peak\n(fit: {a * 1e-3:+.2f} lines/ms,\n= {a / 0.22 / 1e3:+.1f} Hz/mm along $y$)", loc="left")
     return fig
 
 
